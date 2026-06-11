@@ -1,0 +1,129 @@
+services:
+
+  # ── Banco de dados ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mlops
+      POSTGRES_USER: mlops
+      POSTGRES_PASSWORD: mlops_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlops"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Redis (cache + streams) ───────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # ── Object Storage local (compatível com S3) ──────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ── API Gateway ────────────────────────────────────────────────────────────────
+  api-gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_DSN: postgres://mlops:mlops_secret@postgres:5432/mlops?sslmode=disable
+      REDIS_ADDR: redis:6379
+      STORAGE_PROVIDER: s3
+      STORAGE_BUCKET: mlops-artifacts
+      STORAGE_ENDPOINT: http://minio:9000
+      AUTH_JWT_SECRET: dev-secret-change-in-prod
+      SERVER_ENVIRONMENT: dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── DAG Worker ─────────────────────────────────────────────────────────────────
+  dag-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    environment:
+      DATABASE_DSN: postgres://mlops:mlops_secret@postgres:5432/mlops?sslmode=disable
+      REDIS_ADDR: redis:6379
+      STORAGE_ENDPOINT: http://minio:9000
+    depends_on:
+      - api-gateway
+    restart: unless-stopped
+    deploy:
+      replicas: 2
+
+  # ── Drift Worker (Python) ─────────────────────────────────────────────────────
+  drift-worker:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.drift
+    environment:
+      DATABASE_DSN: postgres://mlops:mlops_secret@postgres:5432/mlops?sslmode=disable
+      REDIS_ADDR: redis:6379
+    depends_on:
+      - api-gateway
+    restart: unless-stopped
+
+  # ── Prometheus ─────────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+
+  # ── Grafana ────────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  grafana_data:

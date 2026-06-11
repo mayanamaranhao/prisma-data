@@ -1,0 +1,50 @@
+server:
+  port: 8080
+  environment: dev
+  log_level: info
+
+database:
+  dsn: "postgres://mlops:mlops_secret@localhost:5432/mlops?sslmode=disable"
+  max_open_conns: 25
+  max_idle_conns: 5
+  conn_max_lifetime_seconds: 300
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+
+storage:
+  provider: s3
+  bucket: mlops-artifacts
+  region: us-east-1
+  endpoint: "http://localhost:9000"   # MinIO local
+
+auth:
+  jwt_secret: "dev-secret-troque-em-prod"
+  token_expiry_minutes: 60
+
+adapters:
+  databricks:
+    host: ""        # ex: https://adb-xxxxx.azuredatabricks.net
+    token: ""
+    cluster_id: ""
+
+  aws:
+    region: "us-east-1"
+    access_key_id: ""
+    secret_access_key: ""
+    sagemaker_role: ""
+
+  gcp:
+    project_id: ""
+    region: "us-central1"
+    credentials_file: ""
+
+  azure:
+    subscription_id: ""
+    resource_group: ""
+    workspace_name: ""
+    tenant_id: ""
+    client_id: ""
+    client_secret: ""

@@ -1,0 +1,9 @@
+FROM python:3.11-slim
+WORKDIR /app
+
+COPY scripts/drift_worker_requirements.txt requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY scripts/drift_worker.py .
+
+CMD ["python", "drift_worker.py"]
